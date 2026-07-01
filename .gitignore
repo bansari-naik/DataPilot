@@ -1,0 +1,29 @@
+# ── IDE / editor ──
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.opencode/
+
+# ── Python ──
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+.pytest_cache/
+*.pyc
+
+# ── Data files (uploaded CSVs, processed files, SQLite DB) ──
+backend/data/
+*.db
+
+# ── Environment ──
+.env.example
+backend/.env
+
+# ── OS ──
+.DS_Store
+Thumbs.db
