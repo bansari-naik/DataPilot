@@ -6,7 +6,7 @@ and mocked Ollama fixtures for LLM-dependent tests.
 
 import os
 import tempfile
-from unittest.mock import AsyncMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -72,10 +72,10 @@ def sample_csv_file(tmp_path, sample_csv_content) -> str:
 def _build_mock_ollama_instance(
     is_available: bool = True, response: dict | None = None
 ):
-    """Build an AsyncMock that simulates an OllamaClient instance."""
-    instance = AsyncMock()
-    instance.is_available = AsyncMock(return_value=is_available)
-    instance.generate_structured = AsyncMock(
+    """Build a MagicMock that simulates an OllamaClient instance (sync)."""
+    instance = MagicMock()
+    instance.is_available = MagicMock(return_value=is_available)
+    instance.generate_structured = MagicMock(
         return_value=response
         or {
             "dataset_summary": "Test dataset with 3 rows and 3 columns.",

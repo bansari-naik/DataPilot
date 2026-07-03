@@ -9,6 +9,26 @@ applied uniformly to all nodes.
 from pydantic import BaseModel
 
 
+class LeakageWarning(BaseModel):
+    """A single data leakage warning from the LeakageDetector."""
+
+    column: str = ""
+    warning_type: str  # "id_like" | "near_constant" | "near_duplicate_column" | "target_leakage" | "target_duplication"
+    detail: str = ""  # Human-readable explanation
+    score: float = 0.0  # Severity 0-1 (1 = most severe)
+
+
+class HealthScore(BaseModel):
+    """Dataset health/readiness score (0-100, 100 = perfect)."""
+
+    overall: float
+    completeness: float
+    duplicate_rate: float
+    outlier_rate: float
+    leakage_risk: float
+    correlation_quality: float
+
+
 class ProfileResult(BaseModel):
     """Output of the ProfilerAgent."""
 
@@ -20,6 +40,8 @@ class ProfileResult(BaseModel):
         str, dict
     ]  # {col: {lower_bound, upper_bound, outlier_count, outlier_indices}}
     correlation_matrix: dict[str, dict[str, float]] | None = None
+    leakage_warnings: list[LeakageWarning] = []
+    health_score: HealthScore | None = None
 
 
 class CleaningPlan(BaseModel):
@@ -40,6 +62,8 @@ class PreprocessingPlan(BaseModel):
     datetime_features: dict[
         str, list[str]
     ] = {}  # {col: ["year","month","day","dayofweek"]}
+    confidence: dict[str, dict] = {}
+    # {col: {"encoding": 0.8, "scaling": 0.9}} — one or both per column
 
 
 class FeatureImportanceResult(BaseModel):

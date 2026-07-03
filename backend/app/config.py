@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     """Application settings loaded from environment variables / .env file."""
 
     # ── Ollama (AI layer, used from M2 onwards) ──
-    ollama_base_url: str = "http://localhost:11434"
+    ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model_name: str = "qwen2.5-coder:7b"
     ollama_timeout: int = 60
 

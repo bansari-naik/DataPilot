@@ -135,6 +135,7 @@ def preprocessor_agent(state: PipelineState) -> dict:
     encoding_strategies = raw_plan.get("encoding_strategies", {})
     scaling_strategies = raw_plan.get("scaling_strategies", {})
     datetime_features = raw_plan.get("datetime_features", {})
+    confidence = raw_plan.get("confidence", {})
 
     # ── Step 3: Apply transformations ──
     transformed_dfs: list[pd.DataFrame] = []
@@ -226,6 +227,7 @@ def preprocessor_agent(state: PipelineState) -> dict:
         encoding_strategies=encoding_strategies,
         scaling_strategies=scaling_strategies,
         datetime_features=datetime_features,
+        confidence=confidence,
     )
 
     logger.info(

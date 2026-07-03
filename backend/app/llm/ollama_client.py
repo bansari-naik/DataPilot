@@ -1,7 +1,8 @@
-"""Thin HTTP client for Ollama API using the OpenAI-compatible endpoint.
+"""Synchronous HTTP client for Ollama API using the OpenAI-compatible endpoint.
 
 Uses httpx (already a dependency) to call Ollama's /v1/chat/completions
-endpoint.  Gracefully handles connection errors so the caller can degrade.
+endpoint synchronously.  Gracefully handles connection errors so the caller
+can degrade.  No asyncio — safe to call from any thread / background task.
 """
 
 import json
@@ -18,7 +19,7 @@ DEFAULT_TIMEOUT = 120.0
 
 
 class OllamaClient:
-    """Thin HTTP client for Ollama's OpenAI-compatible API.
+    """Synchronous HTTP client for Ollama's OpenAI-compatible API.
 
     Args:
         base_url: Ollama server URL (default from config).
@@ -37,7 +38,15 @@ class OllamaClient:
         self.timeout = timeout or DEFAULT_TIMEOUT
         self._chat_url = f"{self.base_url}/v1/chat/completions"
 
-    async def generate(
+    # ── Internal: shared httpx.Client (lazy, per-instance) ──────────
+
+    def _get_client(self) -> httpx.Client:
+        """Return a shared sync httpx client for this instance."""
+        if not hasattr(self, "_client"):
+            self._client = httpx.Client(timeout=self.timeout)
+        return self._client
+
+    def generate(
         self,
         prompt: str,
         system_prompt: str | None = None,
@@ -80,8 +89,8 @@ class OllamaClient:
         )
 
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                resp = await client.post(self._chat_url, json=body)
+            client = self._get_client()
+            resp = client.post(self._chat_url, json=body)
         except (httpx.ConnectError, httpx.TimeoutException) as exc:
             raise ConnectionError(
                 f"Ollama not reachable at {self.base_url}: {exc}"
@@ -103,7 +112,7 @@ class OllamaClient:
         logger.debug("Ollama: response received (%d chars)", len(content))
         return content
 
-    async def generate_structured(
+    def generate_structured(
         self,
         prompt: str,
         system_prompt: str | None = None,
@@ -118,7 +127,7 @@ class OllamaClient:
         Raises:
             ValueError: If the response is not valid JSON.
         """
-        text = await self.generate(
+        text = self.generate(
             prompt=prompt,
             system_prompt=system_prompt,
             temperature=temperature,
@@ -142,7 +151,7 @@ class OllamaClient:
                 f"Ollama returned non-JSON response: {text[:300]}"
             ) from exc
 
-    async def is_available(self) -> bool:
+    def is_available(self) -> bool:
         """Check if Ollama is running and the configured model is available.
 
         Hits the /api/tags endpoint to list available models.
@@ -150,8 +159,8 @@ class OllamaClient:
         """
         tags_url = f"{self.base_url}/api/tags"
         try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                resp = await client.get(tags_url)
+            client = self._get_client()
+            resp = client.get(tags_url)
             if resp.status_code != 200:
                 logger.warning(
                     "Ollama availability check returned %s", resp.status_code

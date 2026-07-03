@@ -5,13 +5,11 @@ feature importance) and calls Ollama via the OllamaClient to generate a
 plain-language explanation of the decisions made.  Gracefully degrades
 when Ollama is unavailable.
 
-NOTE: This node is synchronous (def, not async def) but internally uses
-asyncio.run() to drive the async Ollama client.  This keeps the LangGraph
-graph fully synchronous, avoiding the need to change the existing
-invocation pattern in graph.py.
+The OllamaClient is fully synchronous — no asyncio needed — so this node
+is safe to call from any thread / background task without event-loop
+conflicts.
 """
 
-import asyncio
 import json
 import logging
 
@@ -37,11 +35,16 @@ Respond ONLY with a JSON object conforming to this schema:
       "column": "column_name",
       "issue_found": "what issue was detected (e.g. '35% missing values')",
       "action_taken": "what was done about it (e.g. 'Dropped rows with missing values')",
-      "reasoning": "WHY this action was chosen in plain language"
+      "reasoning": "WHY this action was chosen in plain language",
+
+      "alternative_considered": "What alternative approach was considered (e.g. 'Mean imputation', 'Standard scaling', 'Dropping the column')",
+      "why_rejected": "Why the alternative was NOT chosen over the selected action (e.g. 'Rejected because the data is highly skewed, making mean imputation biased')"
     }
   ],
   "overall_recommendation": "One sentence about the most important thing to know"
 }
+
+For each column, include what alternative was considered and why it was rejected. Be specific about why the chosen method fits better than the alternative. If no reasonable alternative exists (e.g., no issues found), set both to empty strings.
 
 Include ONLY columns that had any action taken. If no issues were found, return an empty column_explanations array."""
 
@@ -64,6 +67,7 @@ FEATURE IMPORTANCE: {feature_importance_json}
 Respond with a JSON object containing:
 1. dataset_summary: A 2-3 sentence plain-language overview
 2. column_explanations: An array of objects, one per column that had any action taken
+   Each object must include "alternative_considered" and "why_rejected" fields.
 3. overall_recommendation: A sentence about the most important thing to know"""
 
 
@@ -127,9 +131,9 @@ def explainer_agent(state: PipelineState) -> dict:
         timeout=settings.ollama_timeout,
     )
 
-    # ── Check availability (sync wrapper) ──
+    # ── Check availability ──
     try:
-        available = asyncio.run(client.is_available())
+        available = client.is_available()
     except Exception as exc:
         logger.warning("ExplainerAgent: Ollama availability check failed: %s", exc)
         available = False
@@ -198,18 +202,16 @@ def explainer_agent(state: PipelineState) -> dict:
         prompt_tokens,
     )
 
-    # ── Call Ollama (sync wrapper) ──
+    # ── Call Ollama ──
     import time
 
     t0 = time.monotonic()
     try:
-        result_dict = asyncio.run(
-            client.generate_structured(
-                prompt=user_prompt,
-                system_prompt=SYSTEM_PROMPT,
-                temperature=0.1,
-                max_tokens=2048,
-            )
+        result_dict = client.generate_structured(
+            prompt=user_prompt,
+            system_prompt=SYSTEM_PROMPT,
+            temperature=0.1,
+            max_tokens=2048,
         )
     except (ConnectionError, RuntimeError, ValueError) as exc:
         elapsed = time.monotonic() - t0

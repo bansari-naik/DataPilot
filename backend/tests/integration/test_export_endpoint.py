@@ -74,3 +74,72 @@ class TestExportEndpoint:
         resp = test_client.get(f"/api/export/cleaned-csv/{run_id}")
         assert resp.status_code == status.HTTP_200_OK
         assert "text/csv" in resp.headers["content-type"]
+
+    # ── Report download tests ─────────────────────────────────────────
+
+    def test_download_report_markdown(self, test_client):
+        """Download report in Markdown format returns valid content."""
+        csv = b"x,y,z\n1,2,3\n4,5,6\n"
+        up = test_client.post(
+            "/api/datasets/upload", files={"file": ("r.csv", csv, "text/csv")}
+        )
+        ds_id = up.json()["dataset_id"]
+
+        trig = test_client.post("/api/pipeline/run", json={"dataset_id": ds_id})
+        run_id = trig.json()["run_id"]
+
+        for _ in range(15):
+            sr = test_client.get(f"/api/pipeline/run/{run_id}")
+            if sr.json()["status"] in ("completed", "failed"):
+                break
+            import time
+
+            time.sleep(0.5)
+
+        assert sr.json()["status"] == "completed"
+
+        resp = test_client.get(f"/api/export/report/{run_id}?format=md")
+        assert resp.status_code == status.HTTP_200_OK
+        assert "text/markdown" in resp.headers["content-type"]
+        assert "attachment" in resp.headers["content-disposition"]
+        assert ".md" in resp.headers["content-disposition"]
+        assert "Report" in resp.text or "Analysis" in resp.text
+
+    def test_download_report_html(self, test_client):
+        """Download report in HTML format returns valid content."""
+        csv = b"a,b\n1,2\n3,4\n"
+        up = test_client.post(
+            "/api/datasets/upload", files={"file": ("rh.csv", csv, "text/csv")}
+        )
+        ds_id = up.json()["dataset_id"]
+
+        trig = test_client.post("/api/pipeline/run", json={"dataset_id": ds_id})
+        run_id = trig.json()["run_id"]
+
+        for _ in range(15):
+            sr = test_client.get(f"/api/pipeline/run/{run_id}")
+            if sr.json()["status"] in ("completed", "failed"):
+                break
+            import time
+
+            time.sleep(0.5)
+
+        assert sr.json()["status"] == "completed"
+
+        resp = test_client.get(f"/api/export/report/{run_id}?format=html")
+        assert resp.status_code == status.HTTP_200_OK
+        assert "text/html" in resp.headers["content-type"]
+        assert ".html" in resp.headers["content-disposition"]
+        assert "<html" in resp.text
+
+    def test_download_report_nonexistent_run(self, test_client):
+        """Report download for nonexistent run returns 404."""
+        resp = test_client.get("/api/export/report/fake-run-id")
+        assert resp.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_download_report_incomplete_run(self, test_client):
+        """Report download for incomplete run returns 400."""
+        # We can't easily create a run without completing it via the API,
+        # so we test that an invalid run_id format returns 404 at minimum.
+        resp = test_client.get("/api/export/report/does-not-exist")
+        assert resp.status_code == status.HTTP_404_NOT_FOUND

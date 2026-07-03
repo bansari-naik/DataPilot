@@ -44,6 +44,33 @@ class RunStatusResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class LeakageWarningSchema(BaseModel):
+    """Leakage warning returned in API responses."""
+
+    column: str = ""
+    warning_type: str
+    detail: str = ""
+    score: float = 0.0
+
+
+class HealthScoreSchema(BaseModel):
+    """Health score returned in API responses."""
+
+    overall: float
+    completeness: float
+    duplicate_rate: float
+    outlier_rate: float
+    leakage_risk: float
+    correlation_quality: float
+
+
+class SseEvent(BaseModel):
+    """SSE event payload for pipeline streaming."""
+
+    event: str  # "step-started" | "step-completed" | "run-completed" | "run-failed"
+    data: dict  # Event-specific payload
+
+
 class CleaningSuggestion(BaseModel):
     """Cleaning suggestion for display in the frontend."""
 

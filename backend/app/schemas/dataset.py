@@ -37,3 +37,37 @@ class DatasetDeleteResponse(BaseModel):
 
     success: bool
     message: str
+
+
+class ColumnDistributionResponse(BaseModel):
+    """Response for a column's value distribution."""
+
+    column: str
+    dtype: str  # "numeric" or "categorical"
+    histogram: list[dict] | None = None  # [{bin_start, bin_end, count}] for numeric
+    value_counts: list[dict] | None = None  # [{value, count}] for categorical
+    total_count: int
+
+
+class ColumnStatsResponse(BaseModel):
+    """Summary statistics for a numeric column."""
+
+    column: str
+    min: float | None = None
+    q1: float | None = None
+    median: float | None = None
+    q3: float | None = None
+    max: float | None = None
+    mean: float | None = None
+    std: float | None = None
+    null_count: int = 0
+    total_count: int
+
+
+class NullMatrixResponse(BaseModel):
+    """Boolean null-presence matrix for visualization."""
+
+    columns: list[str]
+    null_matrix: list[list[bool]]  # sampled_rows × columns
+    total_rows: int
+    sampled_rows: int

@@ -8,13 +8,25 @@ import logging
 
 import pandas as pd
 
-from app.agents.state import PipelineState, ProfileResult
+from app.agents.state import (
+    HealthScore,
+    LeakageWarning,
+    PipelineState,
+    ProfileResult,
+)
 from app.config import settings
 from app.core.profiling.correlation import compute_correlation_matrix
 from app.core.profiling.dtype_inference import infer_dtypes
 from app.core.profiling.duplicate_detector import detect_duplicates
+from app.core.profiling.leakage_detector import (
+    detect_id_like_columns,
+    detect_near_constant_columns,
+    detect_near_duplicate_column_pairs,
+    detect_target_leakage,
+)
 from app.core.profiling.null_detector import detect_nulls
 from app.core.profiling.outlier_detector import detect_outliers_iqr
+from app.core.scoring.health_score import compute_health_score
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +70,32 @@ def profiler_agent(state: PipelineState) -> dict:
         outliers = detect_outliers_iqr(df, multiplier=settings.iqr_multiplier)
         correlation = compute_correlation_matrix(df)
 
+        # ── Leakage detection ─────────────────────────────────────
+        leakage_warnings: list[dict] = []
+        leakage_warnings.extend(detect_id_like_columns(df))
+        leakage_warnings.extend(detect_near_constant_columns(df))
+        leakage_warnings.extend(detect_near_duplicate_column_pairs(df))
+
+        # Target-dependent checks (safe: returns [] if no target)
+        target_column = state.target_column
+        if target_column and target_column in df.columns:
+            leakage_warnings.extend(detect_target_leakage(df, target_column))
+        else:
+            logger.debug(
+                "LeakageDetector: target-dependent checks skipped (no target column)"
+            )
+
+        # ── Health scoring ────────────────────────────────────────
+        health = compute_health_score(
+            row_count=n_rows,
+            column_count=n_cols,
+            nulls=nulls,
+            duplicates=duplicates,
+            outliers=outliers,
+            leakage_warnings=leakage_warnings,
+        )
+
+        # ── Assemble ProfileResult ────────────────────────────────
         profile = ProfileResult(
             shape=(n_rows, n_cols),
             dtypes=dtypes,
@@ -65,15 +103,26 @@ def profiler_agent(state: PipelineState) -> dict:
             duplicates=duplicates,
             outliers=outliers,
             correlation_matrix=correlation,
+            leakage_warnings=[LeakageWarning(**w) for w in leakage_warnings],
+            health_score=HealthScore(
+                overall=health["overall"],
+                completeness=health["completeness"],
+                duplicate_rate=health["duplicate_rate"],
+                outlier_rate=health["outlier_rate"],
+                leakage_risk=health["leakage_risk"],
+                correlation_quality=health["correlation_quality"],
+            ),
         )
 
         logger.info(
             "ProfilerAgent: completed — %d columns, %d null cols, %d duplicates, "
-            "%d cols with outliers",
+            "%d cols with outliers, %d leakage warnings, health=%.1f",
             n_cols,
             sum(1 for v in nulls.values() if v["null_count"] > 0),
             duplicates["duplicate_count"],
             len(outliers),
+            len(leakage_warnings),
+            health["overall"],
         )
 
         return {"profile": profile}

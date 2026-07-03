@@ -31,9 +31,21 @@ export interface PreprocessingPlanResponse {
   encoding_strategies: Record<string, string>;
   scaling_strategies: Record<string, string>;
   datetime_features: Record<string, string[]>;
+  confidence?: Record<string, { encoding?: number; scaling?: number }>;
 }
 
 // ── Explanation / LLM (M6) ──
+
+export interface SseEvent {
+  event: "step-started" | "step-completed" | "step-failed" | "run-completed" | "run-failed";
+  data: Record<string, unknown>;
+}
+
+export interface StepProgress {
+  step_name: string;
+  status: "pending" | "running" | "completed" | "failed";
+  message?: string;
+}
 
 export interface ExplanationResult {
   dataset_summary: string;
@@ -42,6 +54,8 @@ export interface ExplanationResult {
     issue_found: string;
     action_taken: string;
     reasoning: string;
+    alternative_considered?: string;
+    why_rejected?: string;
   }>;
   overall_recommendation: string;
   llm_available: boolean;

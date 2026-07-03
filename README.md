@@ -2,19 +2,52 @@
 
 Autonomous Data Science Agent — automated profiling, cleaning, preprocessing, and AI-powered explanations of all pipeline decisions.
 
+## Prerequisites
+
+- **Python** >= 3.11
+- **Node.js** >= 18 (for frontend)
+- **Ollama** (optional, for AI explanations — see [Ollama Setup](#ollama-setup-for-ai-explanations))
+
 ## Quick Start
 
-### Backend
+### 1. Clone & enter the repo
+
+```bash
+git clone <repo-url>
+cd DataPilot
+```
+
+### 2. Backend
 
 ```bash
 cd backend
+
+# (Recommended) Create a virtual environment
+python -m venv .venv
+.venv\Scripts\activate     # Windows
+# source .venv/bin/activate  # macOS / Linux
+
+# Copy environment config (edit if needed)
+cp .env.example .env
+
+# Install dependencies (with dev extras)
 pip install -e ".[dev]"
+
+# Start the API server
 python -m app.main
 ```
 
-The API server starts at `http://localhost:8000`.
+The API server starts at `http://localhost:8000`.  
+Database and upload directories are created automatically on first run.
 
-### Frontend
+> **Development mode** (hot reload):
+> ```bash
+> uvicorn app.main:app --reload
+> ```
+
+### 3. Frontend
+
+In a **separate terminal**:
 
 ```bash
 cd frontend
@@ -22,13 +55,34 @@ npm install
 npm run dev
 ```
 
-The UI starts at `http://localhost:5173`.
+The UI starts at `http://localhost:5173` and proxies `/api` requests to the backend.
 
-### Run Tests
+> **Production build:**
+> ```bash
+> npm run build      # builds to frontend/dist/
+> npm run preview    # serves the production build locally
+> ```
+
+### 4. Verify
+
+Open `http://localhost:5173` in your browser. You should see the DataPilot UI.
+
+---
+
+## Run Tests
+
+### Backend tests
 
 ```bash
 cd backend
 pytest tests/
+```
+
+### Frontend tests
+
+```bash
+cd frontend
+npm run test
 ```
 
 ## Ollama Setup (for AI Explanations)
@@ -57,7 +111,7 @@ By default Ollama listens on `http://localhost:11434`.
 
 ### 4. Configure (optional)
 
-Create a `.env` file in `backend/` to override defaults:
+Edit `backend/.env` (created during [Quick Start](#2-backend)) to override defaults:
 
 ```
 OLLAMA_BASE_URL=http://localhost:11434

@@ -5,7 +5,7 @@ The explainer_agent function is synchronous but internally uses asyncio.run()
 to drive the async Ollama client, so tests mock the client at the class level.
 """
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -73,9 +73,9 @@ def _make_ollama_mock(is_available: bool = True, response: dict | None = None):
     The mock's ``generate_structured`` returns the given response dict
     (or an empty dict by default).
     """
-    instance = AsyncMock()
-    instance.is_available = AsyncMock(return_value=is_available)
-    instance.generate_structured = AsyncMock(return_value=response or {})
+    instance = MagicMock()
+    instance.is_available = MagicMock(return_value=is_available)
+    instance.generate_structured = MagicMock(return_value=response or {})
     return instance
 
 
@@ -137,7 +137,7 @@ class TestExplainerAgent:
         """explainer_agent returns degraded ExplanationResult when
         the LLM call raises an exception."""
         mock_instance = _make_ollama_mock(is_available=True)
-        mock_instance.generate_structured = AsyncMock(
+        mock_instance.generate_structured = MagicMock(
             side_effect=ConnectionError("Ollama disconnected")
         )
 

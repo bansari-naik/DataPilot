@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { getDataset } from "@/api/endpoints";
 import { usePipelineRun } from "./usePipelineRun";
+import { usePipelineSSE } from "./usePipelineSSE";
 import type { DatasetResponse } from "@/types/dataset";
 import type { ProfileResult } from "@/types/profile";
 import type {
@@ -8,6 +9,7 @@ import type {
   PreprocessingPlanResponse,
   FeatureImportanceResult,
   ExplanationResult,
+  RunStep,
 } from "@/types/pipeline";
 
 interface UseDatasetReturn {
@@ -22,6 +24,8 @@ interface UseDatasetReturn {
   error: string | null;
   refetch: () => void;
   triggerWithTarget: (targetColumn: string) => Promise<void>;
+  currentStep: string | null;
+  pipelineSteps: RunStep[];
 }
 
 export function useDataset(datasetId: string | undefined): UseDatasetReturn {
@@ -39,6 +43,11 @@ export function useDataset(datasetId: string | undefined): UseDatasetReturn {
     runId,
     isPolling,
   } = usePipelineRun();
+
+  const {
+    currentStep,
+    steps: pipelineSteps,
+  } = usePipelineSSE(runId);
 
   const fetch = useCallback(async () => {
     if (!datasetId) return;
@@ -104,5 +113,7 @@ export function useDataset(datasetId: string | undefined): UseDatasetReturn {
     error,
     refetch: fetch,
     triggerWithTarget,
+    currentStep,
+    pipelineSteps,
   };
 }

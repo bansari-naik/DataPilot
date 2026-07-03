@@ -1,7 +1,7 @@
 """Rule-based strategy selection for encoding and scaling.
 
 Given a ProfileResult, select_strategies returns a PreprocessingPlan
-dict with recommended encoder/scaler per column.
+dict with recommended encoder/scaler per column and confidence scores.
 """
 
 import logging
@@ -9,6 +9,10 @@ import logging
 import numpy as np
 
 from app.agents.state import ProfileResult
+from app.core.preprocessing.confidence import (
+    compute_encoding_confidence,
+    compute_scaling_confidence,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +45,10 @@ def select_strategies(profile: ProfileResult) -> dict:
     encoding: dict[str, str] = {}
     scaling: dict[str, str] = {}
     datetime_features: dict[str, list[str]] = {}
+    confidence: dict[str, dict] = {}  # {col: {"encoding": ..., "scaling": ...}}
     dtype_info: dict[str, str] = {}
+
+    profile_dict = profile.model_dump() if hasattr(profile, "model_dump") else {}
 
     for col, raw_dtype in profile.dtypes.items():
         dtype_lower = raw_dtype.lower()
@@ -57,6 +64,10 @@ def select_strategies(profile: ProfileResult) -> dict:
                 col,
                 raw_dtype,
             )
+            confidence[col] = {
+                "encoding": 1.0,
+                "scaling": 1.0,
+            }
             continue
 
         # ── Boolean columns → leave as-is ──
@@ -66,6 +77,10 @@ def select_strategies(profile: ProfileResult) -> dict:
             logger.info(
                 "StrategySelector: %s type=%s → leave as-is (bool)", col, raw_dtype
             )
+            confidence[col] = {
+                "encoding": 1.0,
+                "scaling": 1.0,
+            }
             continue
 
         # ── Categorical / object / string ──
@@ -75,17 +90,16 @@ def select_strategies(profile: ProfileResult) -> dict:
             or "category" in dtype_lower
         ):
             scaling[col] = "none"
-            # Estimate cardinality from profile (not available directly, use heuristic)
-            # We'll default to frequency for high-cardinality
-            null_info = profile.nulls.get(col, {})
-            total_non_null = profile.shape[0] - null_info.get("null_count", 0)
-            # Without unique count in profile, use a conservative estimate:
-            # object columns with few unique values → one-hot
-            # High-cardinality strings → frequency
-            # For MVP: use frequency for all categoricals (safe for high-cardinality)
             encoding[col] = "frequency"
+            confidence[col] = {
+                "encoding": compute_encoding_confidence(col, raw_dtype, profile_dict),
+                "scaling": 1.0,
+            }
             logger.info(
-                "StrategySelector: %s type=%s → frequency encode", col, raw_dtype
+                "StrategySelector: %s type=%s → frequency encode (conf=%.2f)",
+                col,
+                raw_dtype,
+                confidence[col]["encoding"],
             )
             continue
 
@@ -102,16 +116,20 @@ def select_strategies(profile: ProfileResult) -> dict:
                     raw_dtype,
                 )
             else:
-                # Default to standard scaler for numeric columns without outliers
                 scaling[col] = "standard"
                 logger.info(
                     "StrategySelector: %s type=%s → standard scaler", col, raw_dtype
                 )
+            confidence[col] = {
+                "encoding": 1.0,
+                "scaling": compute_scaling_confidence(col, raw_dtype, profile_dict),
+            }
             continue
 
         # ── Fallback: leave as-is ──
         encoding[col] = "none"
         scaling[col] = "none"
+        confidence[col] = {"encoding": 1.0, "scaling": 1.0}
         logger.info(
             "StrategySelector: %s type=%s → none (unrecognised dtype)", col, raw_dtype
         )
@@ -120,4 +138,5 @@ def select_strategies(profile: ProfileResult) -> dict:
         "encoding_strategies": encoding,
         "scaling_strategies": scaling,
         "datetime_features": datetime_features,
+        "confidence": confidence,
     }

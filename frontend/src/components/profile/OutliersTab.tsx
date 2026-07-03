@@ -1,9 +1,11 @@
 import { motion } from "framer-motion";
-import { CheckCircle2, AlertTriangle, BarChart3 } from "lucide-react";
+import { CheckCircle2, AlertTriangle, BarChart3, Box } from "lucide-react";
 import type { ProfileResult } from "@/types/profile";
+import { BoxplotChart } from "@/charts/BoxplotChart";
 
 interface OutliersTabProps {
   profile: ProfileResult;
+  datasetId?: string;
 }
 
 const item = {
@@ -11,7 +13,7 @@ const item = {
   show: { opacity: 1, y: 0, transition: { duration: 0.3 } },
 };
 
-export function OutliersTab({ profile }: OutliersTabProps) {
+export function OutliersTab({ profile, datasetId }: OutliersTabProps) {
   const outlierEntries = Object.entries(profile.outliers).filter(
     ([_, info]) => info.outlier_count > 0,
   );
@@ -119,6 +121,25 @@ export function OutliersTab({ profile }: OutliersTabProps) {
           </div>
         </div>
       </motion.div>
+
+      {/* ─── Boxplots ──────────────────────────────────── */}
+      {datasetId && (
+        <motion.div variants={item} className="bg-white rounded-xl border border-zinc-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-4">
+          <div className="flex items-center gap-2 mb-1">
+            <Box size={14} className="text-zinc-400" />
+            <h3 className="text-[14px] font-semibold text-zinc-900">Per-Column Box Plots</h3>
+          </div>
+          <p className="text-[12px] text-zinc-500 mb-4">
+            Distribution of numeric columns showing min, Q1, median, Q3, max.
+          </p>
+          <BoxplotChart
+            datasetId={datasetId}
+            numericColumns={Object.entries(profile.dtypes)
+              .filter(([_, dtype]) => dtype === "numeric")
+              .map(([col]) => col)}
+          />
+        </motion.div>
+      )}
     </motion.div>
   );
 }

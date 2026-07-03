@@ -6,6 +6,8 @@ import {
   Layers, AlertTriangle, Copy, Box, AlertCircle, Loader2,
 } from "lucide-react";
 import { useDataset } from "@/hooks/useDataset";
+import { HealthScoreCard } from "@/components/profile/HealthScoreCard";
+import { LeakageWarnings } from "@/components/profile/LeakageWarnings";
 import { OverviewTab } from "@/components/profile/OverviewTab";
 import { NullsTab } from "@/components/profile/NullsTab";
 import { DuplicatesTab } from "@/components/profile/DuplicatesTab";
@@ -17,6 +19,9 @@ import { FeatureImportanceChart } from "@/components/insights/FeatureImportanceC
 import { ShapSummaryPlot } from "@/components/insights/ShapSummaryPlot";
 import { MetricsCard } from "@/components/insights/MetricsCard";
 import { ExplanationPanel } from "@/components/explanation/ExplanationPanel";
+import { StepProgress } from "@/components/pipeline/StepProgress";
+import { TargetDistributionChart } from "@/charts/TargetDistributionChart";
+import { ClassImbalanceChart } from "@/charts/ClassImbalanceChart";
 
 const TAB_ITEMS = [
   { key: "overview", label: "Overview" },
@@ -67,6 +72,8 @@ export function ProfilePage() {
     error,
     refetch,
     triggerWithTarget,
+    currentStep,
+    pipelineSteps,
   } = useDataset(id);
 
   const hasPreprocessing =
@@ -122,6 +129,29 @@ export function ProfilePage() {
     );
   }
 
+  // ─── Pipeline Running State ──────────────────────
+  if (runId && !profile && !error) {
+    return (
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }}>
+        <div className="flex items-center gap-3 mb-6">
+          <button
+            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors"
+            onClick={() => navigate("/datasets")}
+            aria-label="Back to datasets"
+          >
+            <ArrowLeft size={18} />
+          </button>
+          <h1 className="text-xl font-bold tracking-tight text-zinc-900 truncate">
+            {dataset?.original_filename || "Loading..."}
+          </h1>
+        </div>
+        <div className="max-w-md mx-auto mt-8">
+          <StepProgress steps={pipelineSteps} currentStep={currentStep} />
+        </div>
+      </motion.div>
+    );
+  }
+
   // ─── Not Found State ──────────────────────────────
   if (!dataset || !profile) {
     return (
@@ -150,21 +180,6 @@ export function ProfilePage() {
   const totalOutliers = outlierCols.reduce((sum, o) => sum + o.outlier_count, 0);
   const numericCols = Object.values(profile.dtypes).filter((d) => d === "numeric").length;
   const textCols = Object.values(profile.dtypes).filter((d) => d === "text").length;
-
-  // ─── Compute Dataset Health Score ─────────────────
-  const nullPenalty = totalCells > 0 ? (totalNulls / totalCells) * 40 : 0;
-  const dupPenalty = rows > 0 ? (profile.duplicates.duplicate_count / rows) * 30 : 0;
-  const outlierPenalty = totalCells > 0 ? (totalOutliers / totalCells) * 30 : 0;
-  const healthScore = Math.max(0, Math.round(100 - nullPenalty - dupPenalty - outlierPenalty));
-
-  const healthLabel = healthScore >= 90 ? "Excellent" : healthScore >= 70 ? "Good" : healthScore >= 50 ? "Fair" : "Poor";
-  const healthColorClass = healthScore >= 90
-    ? "bg-emerald-50 text-emerald-700 border-emerald-200/60"
-    : healthScore >= 70
-      ? "bg-indigo-50 text-indigo-700 border-indigo-200/60"
-      : healthScore >= 50
-        ? "bg-amber-50 text-amber-700 border-amber-200/60"
-        : "bg-rose-50 text-rose-700 border-rose-200/60";
 
   const hasMissing = totalNulls > 0;
   const hasDuplicates = profile.duplicates.duplicate_count > 0;
@@ -228,27 +243,60 @@ export function ProfilePage() {
           </div>
         </div>
 
-        {/* Action buttons + Health Score */}
+        {/* Action buttons */}
         <div className="flex items-center gap-2 ml-10 lg:ml-0 flex-shrink-0">
-          <span className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-[13px] font-bold border ${healthColorClass}`}>
-            <Activity size={14} />
-            {healthScore}%
-            <span className="text-[11px] font-medium">{healthLabel}</span>
-          </span>
           <button className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-[13px] font-medium bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 transition-colors" onClick={refetch}>
             <RefreshCw size={14} />
             Reanalyze
           </button>
-          <button className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-[13px] font-medium bg-white border border-zinc-200 text-zinc-400 cursor-not-allowed opacity-50" disabled title="Coming soon">
-            <Download size={14} />
-            CSV
-          </button>
-          <button className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-[13px] font-medium bg-white border border-zinc-200 text-zinc-400 cursor-not-allowed opacity-50" disabled title="Coming soon">
-            <FileText size={14} />
-            Report
-          </button>
+          {runId && (
+            <a
+              href={`/api/export/cleaned-csv/${runId}`}
+              download
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-[13px] font-medium bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 transition-colors"
+              title="Download cleaned CSV"
+            >
+              <Download size={14} />
+              CSV
+            </a>
+          )}
+          {runId && (
+            <div className="flex items-center gap-1">
+              <a
+                href={`/api/export/report/${runId}?format=md`}
+                download
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-l-lg text-[13px] font-medium bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-50 transition-colors"
+                title="Download report as Markdown"
+              >
+                <FileText size={14} />
+                MD
+              </a>
+              <a
+                href={`/api/export/report/${runId}?format=html`}
+                download
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-r-lg text-[13px] font-medium bg-white border border-l-0 border-zinc-200 text-zinc-700 hover:bg-zinc-50 transition-colors"
+                title="Download report as HTML"
+              >
+                HTML
+              </a>
+            </div>
+          )}
         </div>
       </div>
+
+      {/* ─── Health Score Card ──────────────────────── */}
+      {profile.health_score && (
+        <div className="mb-6">
+          <HealthScoreCard healthScore={profile.health_score} />
+        </div>
+      )}
+
+      {/* ─── Leakage Warnings ────────────────────────── */}
+      {profile.leakage_warnings && profile.leakage_warnings.length > 0 && (
+        <div className="mb-6">
+          <LeakageWarnings warnings={profile.leakage_warnings} />
+        </div>
+      )}
 
       {/* ─── Summary Stats Bar ──────────────────────── */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-6">
@@ -350,10 +398,10 @@ export function ProfilePage() {
           id={`panel-${activeTab}`}
           aria-labelledby={`tab-${activeTab}`}
         >
-          {activeTab === "overview" && <OverviewTab profile={profile} />}
-          {activeTab === "nulls" && <NullsTab profile={profile} />}
+          {activeTab === "overview" && <OverviewTab profile={profile} datasetId={id} />}
+          {activeTab === "nulls" && <NullsTab profile={profile} datasetId={id} />}
           {activeTab === "duplicates" && <DuplicatesTab profile={profile} />}
-          {activeTab === "outliers" && <OutliersTab profile={profile} />}
+          {activeTab === "outliers" && <OutliersTab profile={profile} datasetId={id} />}
           {activeTab === "correlations" && <CorrelationTab profile={profile} />}
           {activeTab === "preprocessing" && hasPreprocessing && (
             <PreprocessingTab
@@ -396,6 +444,31 @@ export function ProfilePage() {
                       expectedValue={featureImportance.shap_expected_value}
                     />
                   </div>
+
+                  {/* Target Distribution + Class Imbalance */}
+                  {id && (
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      <div className="bg-white rounded-xl border border-zinc-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-4">
+                        <TargetDistributionChart
+                          datasetId={id}
+                          columnName={featureImportance.target_column}
+                          dtype={profile?.dtypes[featureImportance.target_column] || "numeric"}
+                        />
+                      </div>
+                      <div className="bg-white rounded-xl border border-zinc-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-4">
+                        {profile?.dtypes[featureImportance.target_column] === "numeric" ? (
+                          <div className="text-[13px] text-zinc-500 py-8 text-center">
+                            Class imbalance chart is only available for categorical targets.
+                          </div>
+                        ) : (
+                          <ClassImbalanceChart
+                            datasetId={id}
+                            columnName={featureImportance.target_column}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
 

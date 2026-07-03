@@ -1,10 +1,12 @@
 import { motion } from "framer-motion";
-import { CheckCircle2, AlertCircle, BarChart3 } from "lucide-react";
+import { CheckCircle2, AlertCircle, BarChart3, Activity } from "lucide-react";
 import type { ProfileResult } from "@/types/profile";
 import { BarChart } from "@/charts/BarChart";
+import { MissingValueMatrix } from "@/charts/MissingValueMatrix";
 
 interface NullsTabProps {
   profile: ProfileResult;
+  datasetId?: string;
 }
 
 const item = {
@@ -12,7 +14,7 @@ const item = {
   show: { opacity: 1, y: 0, transition: { duration: 0.3 } },
 };
 
-export function NullsTab({ profile }: NullsTabProps) {
+export function NullsTab({ profile, datasetId }: NullsTabProps) {
   const nullEntries = Object.entries(profile.nulls).filter(
     ([_, info]) => info.null_count > 0,
   );
@@ -128,6 +130,20 @@ export function NullsTab({ profile }: NullsTabProps) {
           </div>
         </div>
       </motion.div>
+
+      {/* ─── Missing Value Matrix ─────────────────────── */}
+      {datasetId && nullEntries.length > 0 && (
+        <motion.div variants={item} className="bg-white rounded-xl border border-zinc-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-4">
+          <div className="flex items-center gap-2 mb-1">
+            <Activity size={14} className="text-zinc-400" />
+            <h3 className="text-[14px] font-semibold text-zinc-900">Missing Value Pattern</h3>
+          </div>
+          <p className="text-[12px] text-zinc-500 mb-4">
+            Heatmap showing null presence per column (sampled rows). Blue = present, white = null.
+          </p>
+          <MissingValueMatrix datasetId={datasetId} />
+        </motion.div>
+      )}
     </motion.div>
   );
 }

@@ -1,10 +1,14 @@
 """API routes for triggering and monitoring pipeline runs."""
 
+import asyncio
 import json
 import logging
+import queue as queue_module
 from datetime import datetime, timezone
+from typing import AsyncGenerator
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
 
 from app.agents.graph import run_pipeline
 from app.api.dependencies import get_dataset_repo, get_run_repo, get_run_step_repo
@@ -13,12 +17,31 @@ from app.schemas.pipeline import (
     RunStatusResponse,
     RunTriggerRequest,
     RunTriggerResponse,
+    SseEvent,
     StepStatusResponse,
 )
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/pipeline", tags=["pipeline"])
+
+# ── In-memory event queues for SSE streaming (thread-safe) ──────────
+# Key: run_id, Value: queue.Queue of {"event": str, "data": dict}
+_event_queues: dict[str, queue_module.Queue] = {}
+
+
+def _get_event_queue(run_id: str) -> queue_module.Queue:
+    """Get or create an event queue for a run."""
+    if run_id not in _event_queues:
+        _event_queues[run_id] = queue_module.Queue()
+    return _event_queues[run_id]
+
+
+def push_event(run_id: str, event_type: str, data: dict) -> None:
+    """Push an SSE event to the run's queue (thread-safe)."""
+    q = _get_event_queue(run_id)
+    q.put({"event": event_type, "data": data})
+    logger.debug("SSE: pushing event %s for run %s", event_type, run_id)
 
 
 def _utcnow() -> str:
@@ -59,6 +82,54 @@ def _run_pipeline_background(
             run_id=run_id, step_name="explainer_agent"
         )
 
+        # Emit step-started events
+        push_event(
+            run_id,
+            "step-started",
+            {
+                "step_name": "profiler",
+                "timestamp": _utcnow(),
+                "message": "Profiling started",
+            },
+        )
+        push_event(
+            run_id,
+            "step-started",
+            {
+                "step_name": "cleaner",
+                "timestamp": _utcnow(),
+                "message": "Cleaning started",
+            },
+        )
+        push_event(
+            run_id,
+            "step-started",
+            {
+                "step_name": "preprocessor",
+                "timestamp": _utcnow(),
+                "message": "Preprocessing started",
+            },
+        )
+        if target_column:
+            push_event(
+                run_id,
+                "step-started",
+                {
+                    "step_name": "insight_agent",
+                    "timestamp": _utcnow(),
+                    "message": "Insights started",
+                },
+            )
+        push_event(
+            run_id,
+            "step-started",
+            {
+                "step_name": "explainer_agent",
+                "timestamp": _utcnow(),
+                "message": "Explanation started",
+            },
+        )
+
         # Mark run as running
         run_repo.update_run_status(run_id, "running")
 
@@ -81,9 +152,27 @@ def _run_pipeline_background(
                 result_json=profile_json,
                 error_message="; ".join(errors),
             )
+            push_event(
+                run_id,
+                "step-failed",
+                {
+                    "step_name": "profiler",
+                    "timestamp": _utcnow(),
+                    "message": "; ".join(errors),
+                },
+            )
         else:
             step_repo.update_step_status(
                 profiler_step.id, "completed", result_json=profile_json
+            )
+            push_event(
+                run_id,
+                "step-completed",
+                {
+                    "step_name": "profiler",
+                    "timestamp": _utcnow(),
+                    "message": "Profiling completed",
+                },
             )
 
         # Persist cleaner results
@@ -98,9 +187,27 @@ def _run_pipeline_background(
                 result_json=cleaning_json,
                 error_message="; ".join(errors),
             )
+            push_event(
+                run_id,
+                "step-failed",
+                {
+                    "step_name": "cleaner",
+                    "timestamp": _utcnow(),
+                    "message": "; ".join(errors),
+                },
+            )
         else:
             step_repo.update_step_status(
                 cleaner_step.id, "completed", result_json=cleaning_json
+            )
+            push_event(
+                run_id,
+                "step-completed",
+                {
+                    "step_name": "cleaner",
+                    "timestamp": _utcnow(),
+                    "message": "Cleaning completed",
+                },
             )
 
         # Persist preprocessor results
@@ -115,9 +222,27 @@ def _run_pipeline_background(
                 result_json=preproc_json,
                 error_message="; ".join(errors),
             )
+            push_event(
+                run_id,
+                "step-failed",
+                {
+                    "step_name": "preprocessor",
+                    "timestamp": _utcnow(),
+                    "message": "; ".join(errors),
+                },
+            )
         else:
             step_repo.update_step_status(
                 preprocessor_step.id, "completed", result_json=preproc_json
+            )
+            push_event(
+                run_id,
+                "step-completed",
+                {
+                    "step_name": "preprocessor",
+                    "timestamp": _utcnow(),
+                    "message": "Preprocessing completed",
+                },
             )
 
         # Persist insight_agent results (if target_column was provided)
@@ -135,9 +260,27 @@ def _run_pipeline_background(
                     result_json=insight_json,
                     error_message="; ".join(errors),
                 )
+                push_event(
+                    run_id,
+                    "step-failed",
+                    {
+                        "step_name": "insight_agent",
+                        "timestamp": _utcnow(),
+                        "message": "; ".join(errors),
+                    },
+                )
             elif feature_importance:
                 step_repo.update_step_status(
                     insight_step.id, "completed", result_json=insight_json
+                )
+                push_event(
+                    run_id,
+                    "step-completed",
+                    {
+                        "step_name": "insight_agent",
+                        "timestamp": _utcnow(),
+                        "message": "Insights completed",
+                    },
                 )
             else:
                 step_repo.update_step_status(
@@ -145,6 +288,15 @@ def _run_pipeline_background(
                     "failed",
                     result_json=insight_json,
                     error_message="InsightAgent produced no result",
+                )
+                push_event(
+                    run_id,
+                    "step-failed",
+                    {
+                        "step_name": "insight_agent",
+                        "timestamp": _utcnow(),
+                        "message": "InsightAgent produced no result",
+                    },
                 )
 
         # Persist explainer_agent results
@@ -157,9 +309,27 @@ def _run_pipeline_background(
                 result_json=explanation_json,
                 error_message="; ".join(errors),
             )
+            push_event(
+                run_id,
+                "step-failed",
+                {
+                    "step_name": "explainer_agent",
+                    "timestamp": _utcnow(),
+                    "message": "; ".join(errors),
+                },
+            )
         elif explanation:
             step_repo.update_step_status(
                 explainer_step.id, "completed", result_json=explanation_json
+            )
+            push_event(
+                run_id,
+                "step-completed",
+                {
+                    "step_name": "explainer_agent",
+                    "timestamp": _utcnow(),
+                    "message": "Explanation completed",
+                },
             )
         else:
             step_repo.update_step_status(
@@ -168,10 +338,24 @@ def _run_pipeline_background(
                 result_json=explanation_json,
                 error_message="ExplainerAgent produced no result",
             )
+            push_event(
+                run_id,
+                "step-failed",
+                {
+                    "step_name": "explainer_agent",
+                    "timestamp": _utcnow(),
+                    "message": "ExplainerAgent produced no result",
+                },
+            )
 
         # Update run status
         if errors:
             run_repo.update_run_status(run_id, "failed")
+            push_event(
+                run_id,
+                "run-failed",
+                {"run_id": run_id, "status": "failed", "error": "; ".join(errors)},
+            )
             logger.warning(
                 "Pipeline run %s completed with %d error(s): %s",
                 run_id,
@@ -180,6 +364,9 @@ def _run_pipeline_background(
             )
         else:
             run_repo.update_run_status(run_id, "completed")
+            push_event(
+                run_id, "run-completed", {"run_id": run_id, "status": "completed"}
+            )
             logger.info("Pipeline run %s completed successfully", run_id)
 
     except Exception as exc:
@@ -290,3 +477,83 @@ def get_run_steps(
 
     steps = step_repo.list_steps_for_run(run_id)
     return [StepStatusResponse.model_validate(s) for s in steps]
+
+
+@router.get("/run/{run_id}/stream")
+async def stream_run_events(
+    run_id: str,
+    run_repo: RunRepository = Depends(get_run_repo),
+    step_repo: RunStepRepository = Depends(get_run_step_repo),
+):
+    """SSE endpoint that streams pipeline execution events in real-time.
+
+    Events are SSE-format text lines:
+      event: step-started
+      data: {"step_name": "profiler", "timestamp": "...", "message": "..."}
+
+    Completed runs immediately return all events and close.
+    Pending/running runs stream live events as they arrive.
+    """
+    run = run_repo.get_run(run_id)
+    if run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Run '{run_id}' not found.",
+        )
+
+    async def event_generator() -> AsyncGenerator[str, None]:
+        logger.info("SSE: client connected for run %s (status=%s)", run_id, run.status)
+
+        # ── Phase 1: emit already-completed steps from DB ──
+        existing_steps = step_repo.list_steps_for_run(run_id)
+        for step in existing_steps:
+            if step.status == "completed":
+                yield f"event: step-completed\ndata: {json.dumps({'step_name': step.step_name, 'timestamp': step.completed_at or '', 'message': f'{step.step_name} completed'})}\n\n"
+            elif step.status == "failed":
+                yield f"event: step-failed\ndata: {json.dumps({'step_name': step.step_name, 'timestamp': step.completed_at or '', 'message': step.error_message or f'{step.step_name} failed'})}\n\n"
+
+        # If run already completed/failed, emit final event and close
+        if run.status == "completed":
+            yield f"event: run-completed\ndata: {json.dumps({'run_id': run_id, 'status': 'completed'})}\n\n"
+            logger.info("SSE: run %s already completed, closing stream", run_id)
+            return
+        if run.status == "failed":
+            yield f"event: run-failed\ndata: {json.dumps({'run_id': run_id, 'status': 'failed', 'error': 'Pipeline run failed'})}\n\n"
+            logger.info("SSE: run %s already failed, closing stream", run_id)
+            return
+
+        # ── Phase 2: subscribe to live event queue ──
+        q = _get_event_queue(run_id)
+        try:
+            while True:
+                try:
+                    # Non-blocking read with 2s timeout
+                    evt = await asyncio.to_thread(q.get, timeout=2)
+                except queue_module.Empty:
+                    # Check if run completed while we were waiting
+                    current_run = run_repo.get_run(run_id)
+                    if current_run and current_run.status in ("completed", "failed"):
+                        break
+                    continue
+
+                event_type = evt["event"]
+                event_data = evt["data"]
+                yield f"event: {event_type}\ndata: {json.dumps(event_data)}\n\n"
+
+                if event_type in ("run-completed", "run-failed"):
+                    break
+        finally:
+            logger.info("SSE: client disconnected for run %s", run_id)
+            # Clean up queue
+            if run_id in _event_queues:
+                del _event_queues[run_id]
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

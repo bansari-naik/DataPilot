@@ -15,6 +15,13 @@ class ColumnExplanation(BaseModel):
     action_taken: str  # e.g., "Dropped rows with missing values", "Capped at 1.5xIQR"
     reasoning: str  # Plain-language explanation of WHY this action was chosen
 
+    # ── Counterfactual reasoning (M8) ──
+    alternative_considered: str = ""
+    # e.g., "Mean imputation was considered"
+    why_rejected: str = ""
+    # e.g., "Mean imputation was rejected because the column has high skew (2.1),
+    #       which would bias the mean toward the tail."
+
 
 class StructuredExplanation(BaseModel):
     """Top-level structured response from the LLM."""

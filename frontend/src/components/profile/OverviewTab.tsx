@@ -1,9 +1,11 @@
 import { motion } from "framer-motion";
-import { CheckCircle2, AlertTriangle, List, Table2, Columns3 } from "lucide-react";
+import { CheckCircle2, AlertTriangle, List, Table2, Columns3, AlertCircle } from "lucide-react";
 import type { ProfileResult } from "@/types/profile";
+import { DataQualityBarChart } from "@/charts/DataQualityBarChart";
 
 interface OverviewTabProps {
   profile: ProfileResult;
+  datasetId?: string;
 }
 
 const dtypeColors: Record<string, string> = {
@@ -179,6 +181,21 @@ export function OverviewTab({ profile }: OverviewTabProps) {
             </table>
           </div>
         </div>
+      </motion.div>
+
+      {/* ─── Data Quality Bar Chart ──────────────────── */}
+      <motion.div variants={item} className="bg-white rounded-xl border border-zinc-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)] p-4">
+        <div className="flex items-center gap-2 mb-1">
+          <AlertCircle size={14} className="text-zinc-400" />
+          <h3 className="text-[14px] font-semibold text-zinc-900">Data Quality per Column</h3>
+        </div>
+        <p className="text-[12px] text-zinc-500 mb-4">
+          Grouped overview of null %, outlier %, and leakage risk per column.
+        </p>
+        <DataQualityBarChart
+          profile={profile}
+          leakageWarnings={profile.leakage_warnings}
+        />
       </motion.div>
     </motion.div>
   );
