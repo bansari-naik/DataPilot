@@ -2,8 +2,10 @@
 
 import logging
 from collections.abc import Generator
+from pathlib import Path
 
 from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
@@ -20,12 +22,15 @@ def get_engine():
     """Create (or return existing) SQLAlchemy engine for SQLite."""
     global _engine
     if _engine is None:
+        url = make_url(settings.database_url)
+        if url.database and url.database != ":memory:" and not url.query.get("uri"):
+            Path(url.database).parent.mkdir(parents=True, exist_ok=True)
         _engine = create_engine(
-            settings.database_url,
+            url,
             connect_args={"check_same_thread": False},  # required for SQLite + FastAPI
             echo=False,  # set to True for SQL debug
         )
-        logger.info("SQLAlchemy engine created: %s", settings.database_url)
+        logger.info("SQLAlchemy engine created")
     return _engine
 
 

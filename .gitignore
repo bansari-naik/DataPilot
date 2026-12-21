@@ -21,7 +21,6 @@ backend/data/
 *.db
 
 # ── Environment ──
-.env.example
 backend/.env
 
 # ── OS ──
